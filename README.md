@@ -2,7 +2,7 @@
 
 Decoy lets AI agents use your credentials without putting them in prompts, scripts, or configuration files.
 
-![The agent sends DECOY_SECRET. Decoy replaces it with the API token for the destination.](docs/decoy.svg)
+![The agent sends DECOY_SECRET. Decoy replaces it with the API token for the destination.](.github/assets/decoy.svg)
 
 Decoy is a self-hosted HTTPS proxy. It looks up the destination in your password manager and replaces placeholders just before forwarding the request. For now, it supports Bitwarden and Vaultwarden.
 

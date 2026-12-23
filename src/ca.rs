@@ -31,6 +31,7 @@ use time::{Duration, OffsetDateTime};
 #[derive(Clone)]
 pub struct Ca {
     root: Arc<Issuer<'static, KeyPair>>,
+    server: ConfigBuilder<ServerConfig, WantsServerCert>,
     leaves: Arc<Mutex<VecDeque<Leaf>>>,
 }
 
@@ -93,6 +94,9 @@ pub fn load(state: &Path) -> Result<Ca, Box<dyn Error>> {
     }
     Ok(Ca {
         root: Arc::new(root),
+        server: ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_no_client_auth(),
         leaves: Arc::default(),
     })
 }
@@ -142,23 +146,30 @@ fn publish(dir: &File, path: &Path, pem: &[u8]) -> io::Result<()> {
 }
 
 impl CertificateAuthority for Ca {
-    async fn gen_server_config(&self, authority: &Authority) -> Arc<ServerConfig> {
-        let host = authority.host();
+    fn gen_server_config(
+        &self,
+        authority: &Authority,
+    ) -> impl Future<Output = Arc<ServerConfig>> + Send {
+        let config = self.leaf(authority.host()).unwrap_or_else(|| {
+            let empty = Arc::new(ResolvesServerCertUsingSni::new());
+            Arc::new(self.server.clone().with_cert_resolver(empty))
+        });
+        std::future::ready(config)
+    }
+}
+
+impl Ca {
+    fn leaf(&self, host: &str) -> Option<Arc<ServerConfig>> {
         let now = OffsetDateTime::now_utc();
-        let mut leaves = self.leaves.lock().expect("leaf cache poisoned");
+        let mut leaves = self.leaves.lock().ok()?;
         leaves.retain(|leaf| now < leaf.refresh_at);
         if let Some(leaf) = leaves
             .iter()
             .find(|leaf| leaf.host.eq_ignore_ascii_case(host))
         {
-            return leaf.config.clone();
+            return Some(leaf.config.clone());
         }
-        let Ok(config) = self.issue(host, now) else {
-            return Arc::new(
-                server().with_cert_resolver(Arc::new(ResolvesServerCertUsingSni::new())),
-            );
-        };
-        let config = Arc::new(config);
+        let config = Arc::new(self.issue(host, now).ok()?);
         if leaves.len() == 64 {
             leaves.pop_front();
         }
@@ -167,11 +178,9 @@ impl CertificateAuthority for Ca {
             refresh_at: now + Duration::hours(23),
             config: config.clone(),
         });
-        config
+        Some(config)
     }
-}
 
-impl Ca {
     fn issue(&self, host: &str, now: OffsetDateTime) -> Result<ServerConfig, Box<dyn Error>> {
         let key = KeyPair::generate()?;
         let name = host.trim_matches(['[', ']']);
@@ -183,17 +192,13 @@ impl Ca {
         params.use_authority_key_identifier_extension = true;
         let cert = params.signed_by(&key, &self.root)?;
         let pk = PrivatePkcs8KeyDer::from(key.serialize_der());
-        let mut config = server().with_single_cert(vec![cert.into()], pk.into())?;
+        let mut config = self
+            .server
+            .clone()
+            .with_single_cert(vec![cert.into()], pk.into())?;
         // Cache certificates, not resumable sessions across ports.
         config.session_storage = Arc::new(NoServerSessionStorage {});
         config.send_tls13_tickets = 0;
         Ok(config)
     }
-}
-
-fn server() -> ConfigBuilder<ServerConfig, WantsServerCert> {
-    ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions()
-        .expect("AWS-LC supports TLS 1.2 and 1.3")
-        .with_no_client_auth()
 }

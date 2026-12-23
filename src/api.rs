@@ -2,7 +2,10 @@ use crate::{SharedVault, origin::Origin, wire};
 use hudsucker::{
     Body,
     hyper::{
-        Method, Request, Response, StatusCode, body::Incoming, header::*, service::service_fn,
+        Method, Request, Response, StatusCode,
+        body::Incoming,
+        header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, HeaderValue},
+        service::service_fn,
     },
     hyper_util::rt::TokioIo,
 };
@@ -20,7 +23,7 @@ pub async fn serve(listener: TcpListener, vault: SharedVault, token: String) -> 
             .clone()
             .acquire_owned()
             .await
-            .expect("API semaphore is never closed");
+            .map_err(io::Error::other)?;
         let socket = match listener.accept().await {
             Ok((socket, _)) => socket,
             Err(e)

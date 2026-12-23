@@ -1,4 +1,4 @@
-FROM rust:1-slim-trixie AS build
+FROM rust:1.100.1-slim-trixie AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake ca-certificates curl unzip
 WORKDIR /build

@@ -118,7 +118,7 @@ impl Bw {
         if session.is_empty() || !session.bytes().all(|b| b.is_ascii_graphic()) {
             return Err("invalid bw session");
         }
-        bw.session = session.to_owned();
+        session.clone_into(&mut bw.session);
         Ok(bw)
     }
 

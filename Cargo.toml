@@ -2,6 +2,7 @@
 name = "decoy"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100"
 publish = false
 
 [dependencies]
@@ -19,6 +20,37 @@ subtle = "2"
 time = "0.3"
 tokio = { version = "1", features = ["macros", "rt", "net", "process", "io-util", "signal", "sync", "time"] }
 tokio-rustls = "0.26"
+
+[lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "deny", priority = -1 }
+unused = { level = "deny", priority = -1 }
+unused_crate_dependencies = "deny"
+unused_import_braces = "deny"
+unused_qualifications = "deny"
+unused_lifetimes = "deny"
+redundant_lifetimes = "deny"
+single_use_lifetimes = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+unreachable = "deny"
+exit = "deny"
+unused_result_ok = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+todo = "deny"
+unimplemented = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_precision_loss = "deny"
+cast_sign_loss = "deny"
+allow_attributes_without_reason = "deny"
 
 [profile.dev]
 debug = 0

@@ -7,7 +7,13 @@ use base64::prelude::*;
 use hudsucker::hyper::body::Body as _;
 use hudsucker::{
     Body,
-    hyper::{Request, StatusCode, header::*},
+    hyper::{
+        Request, StatusCode,
+        header::{
+            AUTHORIZATION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, HOST, HeaderMap,
+            ORIGIN, PROXY_AUTHORIZATION, REFERER, TRAILER,
+        },
+    },
 };
 use percent_encoding::percent_decode;
 use std::{
@@ -45,7 +51,7 @@ pub async fn request(
             return Err(BAD);
         }
     }
-    wire::strip_hop_headers(req.headers_mut()).map_err(|_| BAD)?;
+    wire::strip_hop_headers(req.headers_mut()).map_err(|()| BAD)?;
     let body = std::mem::replace(req.body_mut(), Body::empty());
     let payload = if body.is_end_stream() {
         None
@@ -258,7 +264,7 @@ enum Field {
 }
 
 fn reference(raw: &str) -> Result<Option<(Field, String)>, StatusCode> {
-    use Field::*;
+    use Field::{Password, Totp, Username};
     let (field, slug) = if let Some(token) = raw.strip_prefix("DECOY_") {
         let (field, slug) = token.split_once('_').unwrap_or((token, ""));
         let field = match field {

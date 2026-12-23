@@ -1,7 +1,15 @@
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hudsucker::{
     Body,
-    hyper::{StatusCode, body::Bytes, header::*, server::conn::http1},
+    hyper::{
+        StatusCode,
+        body::Bytes,
+        header::{
+            CONNECTION, CONTENT_TYPE, HeaderMap, HeaderName, PROXY_AUTHENTICATE,
+            PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
+        },
+        server::conn::http1,
+    },
     hyper_util::rt::TokioTimer,
 };
 use std::time::Duration;

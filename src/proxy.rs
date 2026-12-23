@@ -14,7 +14,7 @@ use hudsucker::{
         Method, Request, Response, StatusCode,
         body::{Body as _, Incoming},
         client::conn::http1,
-        header::*,
+        header::{HOST, UPGRADE},
         service::service_fn,
         upgrade,
     },
@@ -210,7 +210,7 @@ impl Handler {
             .await
             .map_err(|_| TIMED_OUT)?
             .map_err(|_| BAD_GATEWAY)?;
-        wire::strip_hop_headers(res.headers_mut()).map_err(|_| BAD_GATEWAY)?;
+        wire::strip_hop_headers(res.headers_mut()).map_err(|()| BAD_GATEWAY)?;
         *slot = Some(sender);
         Ok(res.map(response_body))
     }

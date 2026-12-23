@@ -69,15 +69,18 @@ mod tests {
 
     #[test]
     fn https_origin_only() {
-        let site = Origin::from_uri("https://Site.example:443/a?b=c#login").unwrap();
-        assert_eq!(site, Origin::parse("site.example").unwrap());
-        assert_ne!(site, Origin::parse("site.example:8443").unwrap());
-        assert_ne!(site, Origin::parse("sub.site.example").unwrap());
+        let site = Origin::from_uri("https://Site.example:443/a?b=c#login");
+        assert!(site.is_some());
+        assert_eq!(site, Origin::parse("site.example"));
+        for host in ["site.example:8443", "sub.site.example", "site.example.:443"] {
+            let other = Origin::parse(host);
+            assert!(other.is_some(), "{host}");
+            assert_ne!(site, other);
+        }
         assert_eq!(
             Origin::from_uri("https://[::1]/"),
             Origin::parse("[::1]:443")
         );
-        assert_ne!(site, Origin::parse("site.example.:443").unwrap());
         for bad in [
             "https://site.example.",
             "https://host.123",

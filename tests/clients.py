@@ -123,6 +123,7 @@ def run(browsers):
             ('invalid UTF-8', ports['single'], {'form': True, 'body': b'name=%ff&pass=DECOY_SECRET'}),
             ('compressed', ports['single'], {'data': FIELDS, 'headers': {'Content-Encoding': 'gzip'}}),
             ('missing TOTP', ports['single'], {'headers': {'X-Code': 'DECOY_TOTP'}}),
+            ('OTP alias without TOTP', ports['single'], {'data': {'one-time-code': '000000'}, 'form': True}),
         )
         for reason, port, kwargs in rejected:
             status, _ = request(decoy, port, '/reject', expect=None, **kwargs)

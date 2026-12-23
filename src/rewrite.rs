@@ -166,9 +166,13 @@ impl Fields<'_> {
         serde_json::from_str::<serde::de::IgnoredAny>(rest).map_err(|_| BAD)?;
         let mut out = Vec::with_capacity(bytes.len());
         let mut objects = Vec::new();
+        let mut otp_key = false;
         while let Some(i) = rest.find(['{', '}', '"']) {
-            out.extend_from_slice(&rest.as_bytes()[..i]);
-            rest = &rest[i..];
+            let (prefix, token) = rest.split_at(i);
+            // Only a direct string value follows its key with just a colon and whitespace.
+            let otp_value = std::mem::take(&mut otp_key) && prefix.trim() == ":";
+            out.extend_from_slice(prefix.as_bytes());
+            rest = token;
             let first = rest.as_bytes()[0];
             if first != b'"' {
                 if first == b'{' {
@@ -186,10 +190,11 @@ impl Fields<'_> {
             rest = tail;
             if rest.trim_start().starts_with(':') {
                 reject_token(&text)?;
+                otp_key = is_otp_field(&text);
                 if !objects.last_mut().ok_or(BAD)?.insert(text) {
                     return Err(BAD);
                 }
-            } else if let Some(value) = self.resolve(&text).await? {
+            } else if let Some(value) = self.resolve(otp_alias(&text, otp_value)).await? {
                 serde_json::to_writer(&mut out, &value).map_err(|_| BAD)?;
                 continue;
             }
@@ -214,7 +219,7 @@ impl Fields<'_> {
         let mut out = String::new();
         for (key, value) in form_urlencoded::parse(bytes) {
             reject_token(&key)?;
-            let replacement = self.resolve(&value).await?;
+            let replacement = self.resolve(otp_alias(&value, is_otp_field(&key))).await?;
             form_urlencoded::Serializer::new(&mut out)
                 .append_pair(&key, replacement.as_deref().unwrap_or(&value));
         }
@@ -254,6 +259,32 @@ impl Fields<'_> {
         };
         self.budget = self.budget.checked_sub(value.len()).ok_or(LARGE)?;
         Ok(Some(value.clone()))
+    }
+}
+
+fn is_otp_field(key: &str) -> bool {
+    [
+        "otp",
+        "totp",
+        "otpCode",
+        "otp_code",
+        "otp-code",
+        "totpCode",
+        "totp_code",
+        "totp-code",
+        "oneTimeCode",
+        "one_time_code",
+        "one-time-code",
+    ]
+    .iter()
+    .any(|name| key.eq_ignore_ascii_case(name))
+}
+
+fn otp_alias(value: &str, otp_field: bool) -> &str {
+    if otp_field && value == "000000" {
+        "DECOY_TOTP"
+    } else {
+        value
     }
 }
 

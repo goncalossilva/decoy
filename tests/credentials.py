@@ -9,6 +9,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qsl
 
 from clients import (HOST, TIMEOUT, Origin, certificates, check, login_item,
                      request, running_decoy, tls_origin)
@@ -40,9 +41,17 @@ class Receiver(Origin):
 
     def do_POST(self):
         self.server.hits.append(self.path)
-        data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        body = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path == '/otp':
+            ok = self.headers.get('X-Code') == '000000' and parse_qsl(body.decode()) == [
+                ('totp', self.server.code), ('zip', '000000'), ('otp', '1000000')]
+            self.reply(204 if ok else 422)
+            return
+        data = json.loads(body)
         login = self.server.login
-        expected = [login['username'], login['password'], self.server.code, self.server.code, '012345', 10**32 + 1, 'café', None]
+        expected = [login['username'], login['password'], self.server.code, self.server.code,
+                    {'otp': self.server.code, 'code': '000000', 'totp': ['000000'], 'otpCode': 0},
+                    '000000', '012345', 10**32 + 1, 'café', None]
         ok = self.headers.get_content_charset() == 'utf-8' and data == {'nested': expected}
         self.reply(204 if ok else 422)
 
@@ -134,7 +143,8 @@ def exercise(d, server):
         send(204, 'Decoy123456!qa-user')
         body = json.dumps({
             'nested': ['decoy-qa-user', 'DECOY_SECRET_QA_USER', 'DECOY_TOTP_QA_USER', 'DECOY_TOTP',
-                       '012345', 10**32 + 1, 'café', None]
+                       {'otp': '000000', 'code': '000000', 'totp': ['000000'], 'otpCode': 0},
+                       '000000', '012345', 10**32 + 1, 'café', None]
         }, ensure_ascii=False).encode()
         send(204, body=body)
         lookups = appdata / 'totp-ids'
@@ -142,8 +152,18 @@ def exercise(d, server):
         code_file.write_text('W7M9Q')  # Steam codes are not numeric TOTP.
         send(503, body=body)
         check(lookups.read_text().splitlines() == [created['id']] * 2, 'invalid code test did not call bw')
-        update({**created, 'login': {**login, 'password': 'invalid\r\nheader'}})
-        send(400)
+
+        def otp_form(value):
+            request(d, server.server_port, '/otp', form=True, headers={'X-Code': '000000'},
+                    data={'totp': value, 'zip': '000000', 'otp': '1000000'})
+
+        code_file.write_text(server.code)
+        otp_form('000000')
+        update({**created, 'login': {**login, 'password': 'invalid\r\nheader'}}, second)
+        send(400, 'DECOY_SECRET_QA_USER')
+        send(409, body=b'{"otp":"000000"}')
+        otp_form('DECOY_TOTP_QA_USER')
+        check(lookups.read_text().splitlines() == [created['id']] * 4, 'unexpected TOTP lookup')
         update(created, login_item('QA / User', server.server_port, ''))
         send(409, 'DECOY_USERNAME_QA_USER')
         send(409, 'qa-user@decoy.invalid')

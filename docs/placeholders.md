@@ -6,7 +6,9 @@ Use whole string values, not interpolation. A bare reference requires exactly on
 | --- | --- | --- | --- |
 | Username | `DECOY_USERNAME`, `DECOY_EMAIL` | `decoy`, `user@decoy.invalid` | `DECOY_EMAIL_STAGING_ADMIN`, `decoy-staging-admin`, `staging-admin@decoy.invalid` |
 | Password | `DECOY_PASSWORD`, `DECOY_SECRET` | `Decoy123456!` | `DECOY_SECRET_STAGING_ADMIN`, `Decoy123456!staging-admin` |
-| Current code | `DECOY_TOTP` | none | `DECOY_TOTP_STAGING_ADMIN` |
+| Current code | `DECOY_TOTP` | `000000` | `DECOY_TOTP_STAGING_ADMIN` |
+
+For numeric inputs, `000000` works when the site sends all six digits as one form value or JSON string under `otp`, `totp`, `otpCode`, `totpCode`, or `oneTimeCode` (case-insensitive, including snake_case and kebab-case). Decoy treats even a genuine `000000` in these fields as a placeholder. It does not replace JSON numbers, separate digit fields or a generic `code` field. Use the named token if several logins match.
 
 `user@decoy.invalid` always means the bare username. Use `user+<slug>@decoy.invalid` for an explicit name, including `user+user@decoy.invalid` for an item named `User`. The shorter `<slug>@decoy.invalid` also works for other slugs.
 

@@ -1,0 +1,6 @@
+/target/
+/.decoy/
+.env
+*.key
+*.pem
+__pycache__/

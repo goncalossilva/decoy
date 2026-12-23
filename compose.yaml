@@ -1,0 +1,32 @@
+services:
+  decoy:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    environment:
+      DECOY_PROXY_ADDR: 0.0.0.0:8080
+      DECOY_API_ADDR: 0.0.0.0:8081
+      DECOY_BW_SERVER: ${DECOY_BW_SERVER:-https://vault.bitwarden.com}
+      DECOY_BW_CLIENTID_FILE: /run/secrets/client-id
+      DECOY_BW_CLIENTSECRET_FILE: /run/secrets/client-secret
+      DECOY_BW_PASSWORD_FILE: /run/secrets/password
+      DECOY_API_TOKEN_FILE: /run/secrets/api-token
+    volumes:
+      - state:/var/lib/decoy
+    secrets:
+      - client-id
+      - client-secret
+      - password
+      - api-token
+secrets:
+  client-id:
+    file: ${DECOY_SECRETS_DIR:?Set the path to the dedicated secret directory}/client-id
+  client-secret:
+    file: ${DECOY_SECRETS_DIR:?}/client-secret
+  password:
+    file: ${DECOY_SECRETS_DIR:?}/password
+  api-token:
+    file: ${DECOY_SECRETS_DIR:?}/api-token
+volumes:
+  state:

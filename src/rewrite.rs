@@ -142,7 +142,7 @@ impl Fields<'_> {
             }
             let encoded = BASE64_STANDARD.encode(format!("{user}:{pass}"));
             Ok(Some(format!("Basic {encoded}")))
-        } else if scheme.eq_ignore_ascii_case("bearer") {
+        } else if scheme.eq_ignore_ascii_case("bearer") || scheme.eq_ignore_ascii_case("token") {
             if token.is_empty() {
                 return Err(BAD);
             }
@@ -153,7 +153,7 @@ impl Fields<'_> {
             {
                 return Err(BAD);
             }
-            Ok(resolved.map(|s| format!("Bearer {s}")))
+            Ok(resolved.map(|s| format!("{scheme} {s}")))
         } else {
             self.resolve(raw).await
         }

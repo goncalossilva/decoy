@@ -84,7 +84,7 @@ def run(browsers):
         python_client(decoy, ports)
         check(hits.count(('shared', 'POST', '/user-email')) == 1, 'ambiguous email reached the origin')
         hits.clear()
-        print('PASS curl, Node and Python: Bearer, Basic, header, JSON, ordered form, native and named aliases')
+        print('PASS curl, Node and Python: Bearer, token, Basic, header, JSON, ordered form, native and named aliases')
 
         _, peer = request(decoy, ports['tunnel'], '/raw', ca=upstream_ca,
                           headers={'Authorization': 'Bearer DECOY_SECRET'})
@@ -308,6 +308,7 @@ class Origin(BaseHTTPRequestHandler):
         login = self.server.login
         expected_auth = {
             '/bearer': ('Authorization', 'Bearer ' + login['password']),
+            '/token': ('Authorization', 'token ' + login['password']),
             '/basic': ('Authorization', basic(login['username'], login['password'])),
             '/header': ('X-Api-Key', login['password']),
         }.get(self.path)
@@ -384,6 +385,7 @@ def curl(decoy, ports):
 def python_client(decoy, ports):
     single = ports['single']
     request(decoy, single, '/bearer', headers={'Authorization': 'Bearer DECOY_PASSWORD'})
+    request(decoy, single, '/token', headers={'Authorization': 'token DECOY_SECRET'})
     request(decoy, single, '/basic', headers={'Authorization': basic('DECOY_USERNAME', 'DECOY_SECRET')})
     request(decoy, single, '/header', headers={'X-Api-Key': 'DECOY_SECRET'})
     request(decoy, single, '/json', data=FIELDS)

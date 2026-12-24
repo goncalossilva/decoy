@@ -17,6 +17,10 @@ use tokio::time::timeout;
 
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
+pub fn alpn() -> Vec<Vec<u8>> {
+    vec![b"h2".to_vec(), b"http/1.1".to_vec()]
+}
+
 pub fn http1() -> http1::Builder {
     let mut builder = http1::Builder::new();
     builder

@@ -196,6 +196,7 @@ impl Ca {
             .server
             .clone()
             .with_single_cert(vec![cert.into()], pk.into())?;
+        config.alpn_protocols = crate::wire::alpn();
         // Cache certificates, not resumable sessions across ports.
         config.session_storage = Arc::new(NoServerSessionStorage {});
         config.send_tls13_tickets = 0;

@@ -50,4 +50,4 @@ cargo run --release --locked
 
 ## Development
 
-Run `cargo test --locked`, then `cargo build --locked && python3 tests/clients.py && python3 tests/credentials.py && python3 tests/http2.py`. The HTTP/2 tests require Python’s `h2` package (`python3 -m pip install 'h2>=4.2,<5'` in a virtual environment). Tests use disposable loopback TLS servers, a process fixture in place of `bw`, OpenSSL 3, curl, Python 3 and Node 24.5+ with `--use-env-proxy`. See `tests/clients.py` for optional Firefox and Camoufox runs. CI also builds the image without publishing it.
+`cargo test --locked`, then `cargo build --locked && python3 tests/clients.py && python3 tests/credentials.py`. Tests use disposable loopback TLS servers, a process fixture in place of `bw`, OpenSSL 3, curl, Python 3 and Node 24.5+ with `--use-env-proxy`. See `tests/clients.py` for optional Firefox and Camoufox runs. CI also builds the image without publishing it.

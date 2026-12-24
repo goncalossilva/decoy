@@ -24,6 +24,14 @@ docker compose cp decoy:/var/lib/decoy/state/ca.pem ./ca.pem
 
 Wait for startup before copying the certificate. Compose binds both ports to host loopback and persists the CA in a named volume. [Configure your client](clients.md) with `ca.pem` only.
 
+### Automatic CA export (optional)
+
+To skip the copy, set `DECOY_PUBLIC_DIR=/etc/decoy` on Decoy. Mount a separate volume there, writable by Decoy (UID 10001, directory mode 0755) and **read-only** in clients. Never share the state volume.
+
+Before listening, Decoy atomically replaces each changed file (0644). Use `ca.pem` to extend client trust or `bundle.pem` (public roots plus Decoy CA) to replace it. Export errors stop startup.
+
+`DECOY_PUBLIC_ROOTS` overrides Debian’s `/etc/ssl/certs/ca-certificates.crt`. Use a trusted PEM bundle that isn’t group- or world-writable. Restart Decoy to refresh the files.
+
 ## From source
 
 On Unix, install Rust via rustup, a C/C++ toolchain, CMake and the official Bitwarden `bw` CLI (tested with OSS 2026.11.2). Use regular files with mode 0600 (or 0640 for a trusted group) in a private directory outside the checkout: the dedicated account's personal API client ID and secret, master password, and a random Decoy API token. Use non-sensitive item names: their slugs are metadata. Give the account access **only** to logins intended for this proxy.

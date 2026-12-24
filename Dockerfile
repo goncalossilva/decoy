@@ -17,7 +17,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --user-group --home-dir /var/lib/decoy --create-home decoy
+    && useradd --system --uid 10001 --user-group --home-dir /var/lib/decoy --create-home decoy \
+    && install -d -o decoy -g decoy -m 0755 /etc/decoy
 COPY --from=build /build/bw /build/decoy /usr/local/bin/
 USER decoy
 WORKDIR /var/lib/decoy

@@ -3,11 +3,11 @@ use hudsucker::{
     certificate_authority::CertificateAuthority,
     hyper::http::uri::Authority,
     rustls::{
-        ConfigBuilder, ServerConfig,
+        ConfigBuilder, RootCertStore, ServerConfig,
         crypto::aws_lc_rs,
         pki_types::{
             CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer,
-            pem::{Error as PemError, PemObject},
+            pem::{Error as PemError, PemObject, SectionKind},
         },
         server::{NoServerSessionStorage, ResolvesServerCertUsingSni, WantsServerCert},
         sign::CertifiedKey,
@@ -19,11 +19,12 @@ use rcgen::{
 };
 use std::{
     collections::VecDeque,
+    env,
     error::Error,
-    fs::{self, DirBuilder, File, OpenOptions},
+    fs::{self, DirBuilder, File, OpenOptions, Permissions},
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
-    path::Path,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf, absolute},
     sync::{Arc, Mutex},
 };
 use time::{Duration, OffsetDateTime};
@@ -52,15 +53,16 @@ pub fn load(state: &Path) -> Result<Ca, Box<dyn Error>> {
     }
     let dir = File::open(state)?;
     dir.lock()?;
+    let output = public_dir(state)?;
     let (key, cert) = (state.join("ca.key"), state.join("ca.pem"));
-    let exported = read_pem(&cert, false)?;
+    let saved = read_pem(&cert, false)?;
     let bundle = match read_pem(&key, true)? {
         Some(bundle) => bundle,
-        None if exported.is_some() => return Err("missing CA key".into()),
+        None if saved.is_some() => return Err("missing CA key".into()),
         None => {
             let bundle = generate_root()?;
             // Commit the entire identity before exporting anything clients might trust.
-            publish(&dir, &key, &bundle)?;
+            publish(&dir, &key, &bundle, 0o600)?;
             bundle
         }
     };
@@ -69,7 +71,7 @@ pub fn load(state: &Path) -> Result<Ca, Box<dyn Error>> {
         Ok(der) => der,
         // A pre-existing split pair is usable only if the two files match.
         Err(PemError::NoItemsFound) => {
-            CertificateDer::from_pem_slice(exported.as_deref().ok_or("incomplete CA")?)?
+            CertificateDer::from_pem_slice(saved.as_deref().ok_or("incomplete CA")?)?
         }
         Err(e) => return Err(e.into()),
     };
@@ -81,16 +83,15 @@ pub fn load(state: &Path) -> Result<Ca, Box<dyn Error>> {
     .keys_match()?;
     let root = Issuer::from_ca_cert_der(&der, KeyPair::try_from(&pk)?)?;
     // Encode only the public DER. Never copy a slice of the private bundle into ca.pem.
-    let mut public = String::from("-----BEGIN CERTIFICATE-----\n");
-    for line in BASE64_STANDARD.encode(&der).as_bytes().chunks(64) {
-        public.push_str(std::str::from_utf8(line)?);
-        public.push('\n');
-    }
-    public.push_str("-----END CERTIFICATE-----\n");
-    match exported {
-        None => publish(&dir, &cert, public.as_bytes())?,
-        Some(pem) if pem != public.as_bytes() => return Err("CA certificate mismatch".into()),
+    let mut public = Vec::new();
+    append_certificate(&mut public, &der);
+    match saved {
+        None => publish(&dir, &cert, &public, 0o600)?,
+        Some(pem) if pem != public => return Err("CA certificate mismatch".into()),
         _ => (),
+    }
+    if let Some(path) = output {
+        export(&path, &public)?;
     }
     Ok(Ca {
         root: Arc::new(root),
@@ -126,7 +127,90 @@ fn read_pem(path: &Path, private: bool) -> Result<Option<Vec<u8>>, Box<dyn Error
     }
 }
 
-fn publish(dir: &File, path: &Path, pem: &[u8]) -> io::Result<()> {
+fn public_dir(state: &Path) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    let Some(path) = env::var_os("DECOY_PUBLIC_DIR") else {
+        return Ok(None);
+    };
+    // Resolve parent aliases before creating anything. Reject a symlink at the final component.
+    let path = absolute(path)?;
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err("invalid DECOY_PUBLIC_DIR".into());
+    };
+    let path = parent.canonicalize()?.join(name);
+    let state = state.canonicalize()?;
+    if path.starts_with(&state) || state.starts_with(&path) {
+        return Err("DECOY_PUBLIC_DIR must be separate from DECOY_STATE_DIR".into());
+    }
+    match DirBuilder::new().mode(0o755).create(&path) {
+        Ok(()) => fs::set_permissions(&path, Permissions::from_mode(0o755))?,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e.into()),
+    }
+    let meta = path.symlink_metadata()?;
+    if !meta.is_dir() || meta.mode() & 0o777 != 0o755 {
+        return Err("DECOY_PUBLIC_DIR must be a public directory (0755)".into());
+    }
+    Ok(Some(path))
+}
+
+fn export(path: &Path, ca: &[u8]) -> Result<(), Box<dyn Error>> {
+    let cert = path.join("ca.pem");
+    let combined = path.join("bundle.pem");
+    let roots = env::var_os("DECOY_PUBLIC_ROOTS")
+        .unwrap_or_else(|| "/etc/ssl/certs/ca-certificates.crt".into());
+    let roots = fs::canonicalize(roots)?;
+    if roots == cert || roots == combined || !roots.is_file() {
+        return Err("DECOY_PUBLIC_ROOTS must be a separate regular file".into());
+    }
+    let file = File::open(roots)?;
+    if file.metadata()?.mode() & 0o022 != 0 {
+        return Err("unsafe public CA roots".into());
+    }
+    let mut bundle = Vec::new();
+    let mut store = RootCertStore::empty();
+    for item in <(SectionKind, Vec<u8>)>::pem_reader_iter(file) {
+        let Ok((SectionKind::Certificate, der)) = item else {
+            return Err("expected only certificates in DECOY_PUBLIC_ROOTS".into());
+        };
+        store.add(CertificateDer::from(der.as_slice()))?;
+        append_certificate(&mut bundle, &der);
+    }
+    if bundle.is_empty() {
+        return Err("empty public CA roots".into());
+    }
+    bundle.extend_from_slice(ca);
+
+    let dir = File::open(path)?;
+    dir.lock()?;
+    let update_ca = needs_update(&cert, ca)?;
+    if needs_update(&combined, &bundle)? {
+        publish(&dir, &combined, &bundle, 0o644)?;
+    }
+    if update_ca {
+        publish(&dir, &cert, ca, 0o644)?;
+    }
+    Ok(())
+}
+
+fn append_certificate(pem: &mut Vec<u8>, der: &[u8]) {
+    pem.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
+    for line in BASE64_STANDARD.encode(der).as_bytes().chunks(64) {
+        pem.extend_from_slice(line);
+        pem.push(b'\n');
+    }
+    pem.extend_from_slice(b"-----END CERTIFICATE-----\n");
+}
+
+fn needs_update(path: &Path, pem: &[u8]) -> Result<bool, Box<dyn Error>> {
+    match path.symlink_metadata() {
+        Ok(meta) if !meta.is_file() => Err("unsafe public CA file".into()),
+        Ok(meta) => Ok(meta.mode() & 0o7777 != 0o644 || fs::read(path)? != pem),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn publish(dir: &File, path: &Path, pem: &[u8], mode: u32) -> io::Result<()> {
     // The directory lock excludes other initializers, including during crash recovery.
     let staging = path.with_file_name(".ca.tmp");
     if let Err(e) = fs::remove_file(&staging)
@@ -140,6 +224,7 @@ fn publish(dir: &File, path: &Path, pem: &[u8]) -> io::Result<()> {
         .mode(0o600)
         .open(&staging)?;
     file.write_all(pem)?;
+    file.set_permissions(Permissions::from_mode(mode))?;
     file.sync_all()?;
     fs::rename(staging, path)?;
     dir.sync_all()

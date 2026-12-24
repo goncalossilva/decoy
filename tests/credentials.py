@@ -1,10 +1,11 @@
-"""Exercise the control API and changes to a disposable vault on a live TLS connection."""
+"""Exercise credentials, vault changes and startup trust export on loopback."""
 
 import http.client
 import json
 import re
 import secrets
 import ssl
+import stat
 import time
 from contextlib import closing
 from pathlib import Path
@@ -207,6 +208,72 @@ def exercise_cooldown(d, host, appdata, send):
     check(syncs() == before + 3, 'recovery did not attempt one forced sync')
 
 
+def exercise_public_export(wd, ca, root):
+    state, public = wd / 'state', wd / 'public'
+    key, saved = state / 'ca.key', state / 'ca.pem'
+    cert, bundle = public / 'ca.pem', public / 'bundle.pem'
+    roots, _ = certificates(wd, prefix='public-')
+    both = roots.read_bytes() + ca.read_bytes()
+    roots.write_bytes(both.replace(b'\n', b'\r\n').rstrip())
+
+    def start(target=public, source=roots, **options):
+        return running_decoy(wd, [], ca, public_dir=target, public_roots=source, **options)
+
+    def verify(expected_ca, expected_roots):
+        check(set(public.iterdir()) == {cert, bundle}, 'unexpected public files')
+        check(stat.S_IMODE(public.stat().st_mode) == 0o755, 'export directory is not 0755')
+        check(all(stat.S_IMODE(p.lstat().st_mode) == 0o644 for p in (cert, bundle)), 'unsafe export modes')
+        der = ssl.PEM_cert_to_DER_cert(cert.read_text())
+        check(ssl.DER_cert_to_PEM_cert(der).encode() == cert.read_bytes() == expected_ca,
+              'ca.pem must contain only the Decoy certificate')
+        check(bundle.read_bytes() == expected_roots + expected_ca, 'unexpected trust bundle')
+        return cert.stat().st_ino, bundle.stat().st_ino
+
+    saved.unlink()
+    with start(email=True) as d:
+        check(d.ca.read_bytes() == root, 'CA changed when recovering the missing certificate')
+        before = verify(root, both)
+    check(not list(state.glob('bw-*')), 'email login appdata not removed')
+    with start():
+        check(verify(root, both) == before, 'unchanged export was replaced')
+
+    cert.chmod(0o600)
+    with start():
+        repaired = verify(root, both)
+    roots.write_bytes(ca.read_bytes())
+    with start():
+        current = verify(root, ca.read_bytes())
+        check(current[0] == repaired[0] and current[1] != repaired[1], 'roots rotation must replace only bundle.pem')
+    key.unlink()
+    saved.unlink()
+    with start() as d:
+        rotated = d.ca.read_bytes()
+        check(rotated != root and verify(rotated, ca.read_bytes())[0] != current[0], 'CA was not replaced')
+    print('PASS CA recovery, public export, permissions, restart and rotation')
+
+    alias = wd / 'alias'
+    alias.symlink_to(state)
+    invalid = wd / 'invalid.pem'
+    invalid.write_text(ssl.DER_cert_to_PEM_cert(b'not a certificate'))
+    for target in (state, wd, state / 'public', alias / 'public'):
+        with start(target, expect_startup_failure=True):
+            pass
+    for source in (wd / 'missing.pem', invalid, key, bundle):
+        with start(source=source, expect_startup_failure=True):
+            pass
+    saved.write_bytes(ca.read_bytes())
+    with start(expect_startup_failure=True):
+        verify(rotated, ca.read_bytes())
+    saved.write_bytes(rotated)
+    private = key.read_bytes()
+    bundle.unlink()
+    bundle.symlink_to(key)
+    with start(expect_startup_failure=True):
+        check(bundle.is_symlink() and key.read_bytes() == private, 'export followed a symlink')
+    check(all(p.stat().st_mode & 0o077 == 0 for p in (state, key, saved)), 'export loosened private permissions')
+    print('PASS public export rejects overlapping state, bad roots, mismatched CA and unsafe targets')
+
+
 def run():
     with TemporaryDirectory() as tmp:
         wd = Path(tmp)
@@ -217,16 +284,14 @@ def run():
             note = {'id': '00000000-0000-0000-0000-000000000001', 'type': 2, 'name': 'Note'}
             empty = login_item('Empty', server.server_port, '')
             empty['login'].update(uris=[{'uri': 'https://empty.invalid/login'}], username='', password='', totp=' ')
-            with running_decoy(wd, [archived, note, empty], ca, sync_seconds=SYNC_SECONDS, expected_log=REFRESH_LOG) as d:
+            with running_decoy(wd, [archived, note, empty], ca, sync_seconds=SYNC_SECONDS,
+                               expected_log=REFRESH_LOG, public_roots=wd / 'missing-roots.pem') as d:
                 exercise(d, server)
                 root = d.ca.read_bytes()
         check(not list((wd / 'state').glob('bw-*')), 'bw appdata not removed')
         check((wd / 'state/ca.key').stat().st_mode & 0o077 == 0, 'unsafe CA key permissions')
-        (wd / 'state/ca.pem').unlink()
-        with running_decoy(wd, [], ca, email=True) as d:
-            check(d.ca.read_bytes() == root, 'CA changed when recovering the missing certificate')
-        check(not list((wd / 'state').glob('bw-*')), 'email login appdata not removed')
-        print('PASS CA certificate recovery and isolated CLI cleanup with both login modes')
+        check(not (wd / 'public').exists() and not (wd / 'state/bundle.pem').exists(), 'public export was not disabled')
+        exercise_public_export(wd, ca, root)
 
 
 if __name__ == '__main__':

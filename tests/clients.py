@@ -161,7 +161,8 @@ class Decoy:
 
 
 @contextmanager
-def running_decoy(workdir, items, upstream_ca, *, sync_seconds=None, email=False, expected_log=b''):
+def running_decoy(workdir, items, upstream_ca, *, sync_seconds=None, email=False, expected_log=b'',
+                  public_dir=None, public_roots=None, expect_startup_failure=False):
     """Start the prebuilt binary in a caller-owned private tempdir with the fake bw."""
     workdir = Path(workdir).resolve()
     fake_bw = TESTS / 'bw'
@@ -186,6 +187,10 @@ def running_decoy(workdir, items, upstream_ca, *, sync_seconds=None, email=False
         env[f'DECOY_{key}_FILE'] = str(path)
     if sync_seconds is not None:
         env['DECOY_SYNC_SECONDS'] = str(sync_seconds)
+    if public_dir is not None:
+        env['DECOY_PUBLIC_DIR'] = str(public_dir)
+    if public_roots is not None:
+        env['DECOY_PUBLIC_ROOTS'] = str(public_roots)
     # Hold the unused BW server address without listening, so it cannot be a real vault.
     with bound_socket() as bw, (workdir / 'decoy.log').open('w+b') as log:
         with bound_socket() as proxy, bound_socket() as api:
@@ -193,7 +198,16 @@ def running_decoy(workdir, items, upstream_ca, *, sync_seconds=None, email=False
         env.update(DECOY_STATE_DIR=str(workdir / 'state'), DECOY_UPSTREAM_CA=str(Path(upstream_ca).resolve()),
                    DECOY_BW_SERVER=f'http://{HOST}:{bw.getsockname()[1]}',
                    DECOY_PROXY_ADDR=f'{HOST}:{proxy_port}', DECOY_API_ADDR=f'{HOST}:{api_port}')
-        proc = sp.Popen([binary], cwd=workdir, env=env, stdin=sp.DEVNULL, stdout=log, stderr=sp.STDOUT)
+        options = dict(cwd=workdir, env=env, stdin=sp.DEVNULL, umask=0o077 if public_dir else -1)
+        if expect_startup_failure:
+            # Both listeners would hit AddrInUse if startup got as far as binding.
+            env['DECOY_PROXY_ADDR'] = env['DECOY_API_ADDR'] = f'{HOST}:{bw.getsockname()[1]}'
+            result = sp.run([binary], **options, capture_output=True, timeout=TIMEOUT)
+            check(result.returncode == 1 and result.stderr and b'AddrInUse' not in result.stderr,
+                  f'expected rejection before listening: {public_dir=}, {public_roots=}, {result.stderr=}')
+            yield
+            return
+        proc = sp.Popen([binary], **options, stdout=log, stderr=sp.STDOUT)
         decoy = Decoy(workdir, proxy_port, api_port, token, proc.pid)
         try:
             wait_for_decoy(proc, decoy)

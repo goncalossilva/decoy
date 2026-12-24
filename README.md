@@ -18,6 +18,35 @@ curl -H 'Authorization: Bearer DECOY_SECRET' https://api.github.com/user
 
 Rotate the token in your password manager. The command stays the same.
 
+## Why Decoy?
+
+Most tools help applications retrieve secrets. Decoy lets applications use them without retrieving them.
+
+### Why a proxy?
+
+Because secrets stay out of the application's environment, process and browser.
+
+| Approach | Where the secret becomes available |
+| --- | --- |
+| Environment variables | Application environment |
+| Secret managers (`op run`, `bw`) | Application process |
+| Browser autofill | Web page |
+| **Credential proxies** | **Outgoing request** |
+
+### Why this proxy?
+
+Because your password manager is already the configuration.
+
+| Proxy | How credentials are managed |
+| --- | --- |
+| [Tokenizer](https://github.com/superfly/tokenizer) | Encrypted tokens with injection instructions |
+| [TAP](https://github.com/holonym-foundation/tap-oss) | Connectors and approval policies |
+| [Clef](https://github.com/clef-sh/proxy) | Service definitions and authentication schemes |
+| [fnox](https://fnox.jdx.dev/guide/proxy) | Secret references and explicit destination rules |
+| **Decoy** | **Existing password manager entries and their URLs** |
+
+Decoy is self-hosted and works across browsers, command-line tools and scripts. No SDK or agent-specific integration required.
+
 ## Placeholders
 
 | Field | Placeholder |

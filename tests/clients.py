@@ -149,6 +149,7 @@ class Decoy:
     proxy_port: int
     api_port: int
     token: str
+    pid: int
 
     @property
     def ca(self):
@@ -188,11 +189,12 @@ def running_decoy(workdir, items, upstream_ca, *, sync_seconds=None, email=False
     # Hold the unused BW server address without listening, so it cannot be a real vault.
     with bound_socket() as bw, (workdir / 'decoy.log').open('w+b') as log:
         with bound_socket() as proxy, bound_socket() as api:
-            decoy = Decoy(workdir, proxy.getsockname()[1], api.getsockname()[1], token)
+            proxy_port, api_port = proxy.getsockname()[1], api.getsockname()[1]
         env.update(DECOY_STATE_DIR=str(workdir / 'state'), DECOY_UPSTREAM_CA=str(Path(upstream_ca).resolve()),
                    DECOY_BW_SERVER=f'http://{HOST}:{bw.getsockname()[1]}',
-                   DECOY_PROXY_ADDR=f'{HOST}:{decoy.proxy_port}', DECOY_API_ADDR=f'{HOST}:{decoy.api_port}')
+                   DECOY_PROXY_ADDR=f'{HOST}:{proxy_port}', DECOY_API_ADDR=f'{HOST}:{api_port}')
         proc = sp.Popen([binary], cwd=workdir, env=env, stdin=sp.DEVNULL, stdout=log, stderr=sp.STDOUT)
+        decoy = Decoy(workdir, proxy_port, api_port, token, proc.pid)
         try:
             wait_for_decoy(proc, decoy)
             yield decoy

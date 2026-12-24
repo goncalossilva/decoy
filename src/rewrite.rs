@@ -4,11 +4,11 @@ use crate::{
     wire,
 };
 use base64::prelude::*;
-use hudsucker::hyper::body::Body as _;
 use hudsucker::{
     Body,
     hyper::{
         Request, StatusCode,
+        body::{Body as _, Bytes},
         header::{
             AUTHORIZATION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, HOST, HeaderMap,
             ORIGIN, PROXY_AUTHORIZATION, REFERER, TRAILER,
@@ -29,11 +29,12 @@ const UNSUPPORTED: StatusCode = StatusCode::UNSUPPORTED_MEDIA_TYPE;
 const LIMIT: usize = 1024 * 1024;
 
 pub async fn request(
-    req: &mut Request<Body>,
+    req: Request<Body>,
     vault: &Vault,
     origin: &Origin,
-) -> Result<Arc<Snapshot>, StatusCode> {
-    let headers = req.headers();
+) -> Result<(Request<Bytes>, Arc<Snapshot>), StatusCode> {
+    let (mut parts, body) = req.into_parts();
+    let headers = &mut parts.headers;
     if headers.contains_key(CONTENT_ENCODING)
         || headers.contains_key(TRAILER)
         || headers.contains_key(PROXY_AUTHORIZATION)
@@ -42,7 +43,7 @@ pub async fn request(
     {
         return Err(BAD);
     }
-    if let Some(path) = req.uri().path_and_query() {
+    if let Some(path) = parts.uri.path_and_query() {
         let decoded: Vec<_> = percent_decode(path.as_str().as_bytes()).collect();
         if decoded
             .windows(b"DECOY_".len())
@@ -51,12 +52,11 @@ pub async fn request(
             return Err(BAD);
         }
     }
-    wire::strip_hop_headers(req.headers_mut()).map_err(|()| BAD)?;
-    let body = std::mem::replace(req.body_mut(), Body::empty());
+    wire::strip_hop_headers(headers).map_err(|()| BAD)?;
     let payload = if body.is_end_stream() {
         None
     } else {
-        let mime = wire::media_type(req.headers())?.to_ascii_lowercase();
+        let mime = wire::media_type(headers)?.to_ascii_lowercase();
         let json = mime == "application/json" || mime.ends_with("+json");
         if !json && mime != "application/x-www-form-urlencoded" {
             return Err(UNSUPPORTED);
@@ -71,7 +71,8 @@ pub async fn request(
         codes: HashMap::new(),
         budget: LIMIT,
     };
-    fields.headers(req.headers_mut()).await?;
+    fields.headers(headers).await?;
+    let mut body = Bytes::new();
     if let Some((json, bytes)) = payload
         && !bytes.is_empty()
     {
@@ -83,14 +84,13 @@ pub async fn request(
         if output.len() > LIMIT {
             return Err(LARGE);
         }
-        req.headers_mut()
-            .insert(CONTENT_LENGTH, output.len().into());
-        *req.body_mut() = Body::from(output);
+        headers.insert(CONTENT_LENGTH, output.len().into());
+        body = output.into();
     }
     if !vault.current(&snapshot) {
         return Err(STALE);
     }
-    Ok(snapshot)
+    Ok((Request::from_parts(parts, body), snapshot))
 }
 
 struct Fields<'a> {

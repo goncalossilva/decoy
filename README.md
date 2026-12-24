@@ -18,7 +18,19 @@ curl -H 'Authorization: Bearer DECOY_SECRET' https://api.github.com/user
 
 Rotate the token in your password manager. The command stays the same.
 
-## Why Decoy?
+## Placeholders
+
+| Field | Placeholder |
+| --- | --- |
+| Username | `DECOY_USERNAME` |
+| Email | `DECOY_EMAIL` |
+| Password | `DECOY_PASSWORD` |
+| API key | `DECOY_SECRET` |
+| Verification code | `DECOY_TOTP` |
+
+Multiple accounts? Append the entry’s name: `Staging Admin` becomes `DECOY_PASSWORD_STAGING_ADMIN`.
+
+## Alternatives
 
 Most tools help applications retrieve secrets. Decoy lets applications use them without retrieving them.
 
@@ -46,18 +58,6 @@ Because your password manager is already the configuration.
 | **Decoy** | **Existing password manager entries and their URLs** |
 
 Decoy is self-hosted and works across browsers, command-line tools and scripts. No SDK or agent-specific integration required.
-
-## Placeholders
-
-| Field | Placeholder |
-| --- | --- |
-| Username | `DECOY_USERNAME` |
-| Email | `DECOY_EMAIL` |
-| Password | `DECOY_PASSWORD` |
-| API key | `DECOY_SECRET` |
-| Verification code | `DECOY_TOTP` |
-
-Multiple accounts? Append the entry’s name: `Staging Admin` becomes `DECOY_PASSWORD_STAGING_ADMIN`.
 
 Keep Decoy private. Anyone who can reach the proxy can use its credentials.
 
